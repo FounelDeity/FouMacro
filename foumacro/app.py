@@ -26,6 +26,7 @@ from .input.lease import OpenLease, WindowLease
 from .input.windows import make_windows
 from .reconnect.manager import ReconnectManager
 from .reconnect.system import RobloxSystem
+from .remote.server import RemoteServer
 from .routines import all_routines
 from .routines.game import Recovery
 from .routines.items import TOOLS
@@ -79,6 +80,7 @@ class App:
         self.hotkeys = Hotkeys(self.cfg.get("hotkeys"), {
             "start": self.start, "stop": self.stop, "resume": self.resume, "kill": self.terminate})
         self.recorder = Recorder(self.cfg, self.engine, self.windows, self.frames, self.home / "recording")
+        self.remote = RemoteServer(self)
         self.cfg.on_change(self._changed)
 
     def _lease(self):
@@ -102,6 +104,16 @@ class App:
     def _changed(self, key: str, _value) -> None:
         if key.startswith("hotkeys") or key == "*":
             self.hotkeys.bind(self.cfg.get("hotkeys"))
+        if key in ("remote.enabled", "remote.port", "remote.mode", "remote.custom_url", "*"):
+            if self.cfg.get("remote.enabled"):
+                if key == "remote.port" and self.remote.running:
+                    self.remote.restart()
+                elif not self.remote.running:
+                    self.remote.start()
+                elif key in ("remote.mode", "remote.custom_url"):
+                    self.remote.apply_mode()
+            else:
+                self.remote.stop()
         if key == "input.dry_run":                  # only takes effect between runs, so nothing is left half pressed
             if self.engine.machine.active:
                 self.engine.stop("Practice mode was switched")
@@ -141,8 +153,11 @@ class App:
         self.engine.start_monitor()
         self.hotkeys.start()
         self.recorder.start()
+        if self.cfg.get("remote.enabled"):
+            self.remote.start()
 
     def close(self) -> None:
+        self.remote.stop()
         self.hotkeys.stop()
         self.recorder.stop()
         self.engine.shutdown()

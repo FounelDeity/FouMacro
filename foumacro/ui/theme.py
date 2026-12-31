@@ -174,6 +174,7 @@ ICONS = {       # thin lines on a 24 x 24 grid
     "diagnostics": '<path d="M2 12h5l3-7 4 14 3-7h5"/>',
     "credits": '<path d="M12 20s-7-4.3-7-9.5A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.5C19 15.7 12 20 12 20z"/>',
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
+    "phone": '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>',
 }
 
 

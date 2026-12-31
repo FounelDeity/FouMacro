@@ -66,7 +66,7 @@ DEFAULTS: dict = {
     "anti_afk": {"enabled": True, "every_min": 5},
     "biome_watch": {"enabled": True},
     "fishing": {
-        "enabled": False, "vip": False, "full_bag_check": True, "sell_every": 0, "sell_all": True, "sell_amount": 10,
+        "enabled": False, "vip": False, "low_fps": False, "full_bag_check": True, "sell_every": 0, "sell_all": True, "sell_amount": 10,
         "shop_enabled": False, "shop_items": {}, "routes": {},
     },
     "items": {
@@ -88,12 +88,20 @@ DEFAULTS: dict = {
     "memory": {"enabled": False},
     "fischl": {"enabled": False, "skip": [], "vip": False, "vip_plus": False},
     "quests": {"enabled": False, "kinds": ["aura", "biome", "meditation", "fishing"], "dismiss": False},
+    "remote": {
+        "enabled": False,
+        "port": 8765,
+        "mode": "tunnel",             # "tunnel" (anywhere via Cloudflare HTTPS), "lan" (same Wi-Fi), "custom"
+        "custom_url": "",
+        "devices": [],                # [{"id", "name", "token", "paired_at", "last_seen"}]
+    },
     "profiles": {},
 }
 FREE_KEYS = {"calibration.rois", "alerts.biomes", "fishing.shop_items", "fishing.routes", "items.pop", "merchant.buy",
              "profiles"}              # dicts whose keys are the user's own
-PRIVATE = ("alerts.webhook", "alerts.ping_ids", "server.link", "server.saved")
-NOT_IN_PROFILES = ("server", "alerts", "calibration", "hotkeys", "profiles", "setup_done", "input", "performance", "record")
+PRIVATE = ("alerts.webhook", "alerts.ping_ids", "server.link", "server.saved", "remote.custom_url", "remote.devices")
+NOT_IN_PROFILES = ("server", "alerts", "calibration", "hotkeys", "profiles", "setup_done", "input", "performance", "record",
+                   "remote")
 PRESETS = {     # quick switch: {dotted key: value}
     "Idle": {"fishing.enabled": False, "eden.enabled": False, "merchant.collect_enabled": False,
              "items.sc_br_enabled": False, "crafting.enabled": False, "quests.enabled": False, "memory.enabled": False,

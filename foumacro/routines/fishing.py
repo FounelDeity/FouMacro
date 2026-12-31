@@ -208,26 +208,45 @@ class Fishing(Routine):
                 steps = back if back else route(ctx.cfg, "fishing_spot", vip)
                 g.walk(steps, until=self.arrived(g, steps))
         ctx.world.place, self.zoomed = "fishing_spot", False
-        if not ctx.wait_for(lambda: self.at_water(g), 3):
-            g.tap("w", 0.2, 0.4)                    # just off the pad: one step brings the window up
-            if not ctx.wait_for(lambda: self.at_water(g), 2):
-                ctx.world.moved()
-                raise StepFailed("The fishing window didn't open at the water")
+        low_fps = bool(ctx.cfg.get("fishing.low_fps"))
+        if not ctx.wait_for(lambda: self.at_water(g), 5 if low_fps else 3):
+            nudges = (("w", 0.25), ("a", 0.2), ("d", 0.4)) if low_fps else (("w", 0.2),)
+            for key, hold in nudges:
+                g.tap(key, hold, 0.4)               # just off the pad: a nudge brings the window up
+                if ctx.wait_for(lambda: self.at_water(g), 2):
+                    return
+            ctx.world.moved()
+            raise StepFailed("The fishing window didn't open at the water")
 
     def reach_flarg(self, g: Game, vip: bool, fixed: bool) -> bool:
         """Walk to Flarg until he answers. Returns the VIP setting that got there."""
         ctx = g.ctx
+        low_fps = bool(ctx.cfg.get("fishing.low_fps"))
         tries = (vip, vip, vip) if fixed else (vip, vip, not vip)
         for n, speed in enumerate(tries, 1):
             if speed != vip:
                 log.warning("Trying the walk %s VIP instead", "with" if speed else "without")
             g.go("flarg", speed)
-            ctx.pause(0.3)
+            ctx.pause(0.8 if low_fps else 0.3)
             if g.answered():
                 if speed != vip:
                     ctx.cfg.set("fishing.vip", speed)
                     log.warning("That worked, so the VIP setting under Fishing is now %s", "on" if speed else "off")
                 return speed
+            if low_fps or n >= 2:
+                # Extra settle, retry talk, optional ledge hop, and feel along the counter for Flarg.
+                g.interact()
+                ctx.pause(0.5)
+                if g.answered():
+                    return speed
+                g.tap("space", 0.15, 0.1)
+                g.tap("w", 0.45, 0.25)
+                g.interact()
+                if g.answered() or g.feel_for(g.answered, into="w"):
+                    if speed != vip:
+                        ctx.cfg.set("fishing.vip", speed)
+                        log.warning("That worked, so the VIP setting under Fishing is now %s", "on" if speed else "off")
+                    return speed
             log.warning("Flarg did not answer (try %d of %d). Starting over from spawn", n, len(tries))
             ctx.world.moved()
         raise StepFailed("Flarg was not reached in three walks")

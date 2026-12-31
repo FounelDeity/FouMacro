@@ -28,12 +28,13 @@ def test_only_the_webhook_can_use_the_network():
     users = {p.relative_to(SRC).as_posix() for p in FILES for name in imports(p)
              if any(name == n or name.startswith(n + ".") for n in net)}
     # merchantcache turns a file path into a file: address; it opens nothing remote
-    assert users == {"alerts/webhook.py", "vision/merchantcache.py"}
+    assert users == {"alerts/webhook.py", "vision/merchantcache.py", "remote/server.py"}
     assert (SRC / "vision/merchantcache.py").read_text().count("urllib.request import pathname2url") == 1
 
 
 def test_nothing_that_uses_the_network_is_on_from_the_start():
     assert not DEFAULTS["alerts"]["enabled"]
+    assert not DEFAULTS["remote"]["enabled"]
 
 
 def test_no_trace_of_roblox_sign_ins():
@@ -94,9 +95,12 @@ def test_sharing_leaves_every_private_value_out(tmp_path):
     c.set("server.saved", [{"name": "mine", "link": LINK}])
     c.set("alerts.ping_ids", "123456789012345678")
     c.set("fishing.enabled", True)
+    c.set("remote.devices", [{"id": "d1", "name": "Phone", "token": "secret_phone_token_xyz"}])
+    c.set("remote.custom_url", "https://my-private-tunnel.example.com")
     c.save_profile("night")
     text = json.dumps(c.shareable())
-    for secret in (HOOK, LINK, "0123456789abcdef", "123456789012345678"):
+    for secret in (HOOK, LINK, "0123456789abcdef", "123456789012345678",
+                   "secret_phone_token_xyz", "my-private-tunnel.example.com"):
         assert secret not in text
     friend = Config(tmp_path / "b")
     friend.set("server.link", LINK.replace("0123", "9999"))

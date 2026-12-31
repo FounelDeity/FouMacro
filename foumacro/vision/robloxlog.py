@@ -18,6 +18,18 @@ JOINED = ("Connection accepted from", "Replicator created for player")
 TRAY, JOINING = b"AppState/TrayMode", b"! Joining game"
 HANDED_ON = b"Deeplinking NoReload"      # a link opened while Roblox runs: this start only passes it on and ends
 OLD_S = 600                 # a log quiet this long says nothing about now
+ACTIVE_OLD_S = 3600         # an idling session that already joined can keep its biome/aura for an hour
+_TIME_WORDS = {
+    "DAYTIME": "Daytime",
+    "NIGHTTIME": "Nighttime",
+    "DAY": "Daytime",
+    "NIGHT": "Nighttime",
+    "SUNRISE": "Sunrise",
+    "SUNSET": "Sunset",
+    "DAWN": "Sunrise",
+    "DUSK": "Sunset",
+}
+_NOT_BIOMES = {"SOL'S RNG", "SOLS RNG", "ROBLOX"}
 _decoder = json.JSONDecoder()
 
 
@@ -48,12 +60,29 @@ def parse(line: str) -> list[dict]:
         image = data.get("largeImage")
         name = image.get("hoverText") if isinstance(image, dict) else None
         if isinstance(name, str) and name.strip():
-            out.append({"kind": "biome", "name": clean_biome(name)})
+            cleaned = clean_biome(name)
+            if cleaned in _TIME_WORDS:
+                out.append({"kind": "biome", "name": "NORMAL"})
+                out.append({"kind": "time", "name": _TIME_WORDS[cleaned]})
+            elif cleaned and cleaned not in _NOT_BIOMES:
+                out.append({"kind": "biome", "name": cleaned})
+        small = data.get("smallImage")
+        tname = small.get("hoverText") if isinstance(small, dict) else None
+        if isinstance(tname, str) and tname.strip():
+            tv = tname.strip()
+            if re.search(r"\b(day|daytime|night|nighttime|dawn|dusk|sunrise|sunset)\b|\b\d{1,2}:\d{2}\b", tv, re.I):
+                out.append({"kind": "time", "name": tv})
         state = data.get("state")
         if isinstance(state, str):
             m = re.match(r'\s*Equipped\s+(?:"(.*)"|(\S+))\s*$', state)
             if m:
-                out.append({"kind": "aura", "name": m.group(1) if m.group(1) is not None else m.group(2)})
+                aura = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
+                if aura.lower() in ("_none_", "none"):
+                    pass
+                elif aura.lower() == "nothing":
+                    out.append({"kind": "aura", "name": ""})
+                else:
+                    out.append({"kind": "aura", "name": aura})
             elif "In Main Menu" in state:
                 out.append({"kind": "menu", "on": True})
         return out
@@ -224,10 +253,11 @@ class LogTail:
             elif e["kind"] == "aura":
                 self.aura, self.in_menu = e["name"], False
         if first:                       # history: only the last biome and aura still hold
-            if time.time() - written > OLD_S:
+            limit = ACTIVE_OLD_S if self.connection == "joined" else OLD_S
+            if time.time() - written > limit:
                 self.forget()
                 return []
-            last = {e["kind"]: e for e in events if e["kind"] in ("biome", "aura")}
+            last = {e["kind"]: e for e in events if e["kind"] in ("biome", "aura", "time")}
             return [{**e, "old": True} for e in last.values()]
         return [e for e in events if e["kind"] != "menu"] + (
             [{"kind": "menu", "on": self.in_menu}] if any(e["kind"] in ("menu", "aura") for e in events) else [])

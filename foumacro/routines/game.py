@@ -35,10 +35,14 @@ USE_TWICE = ("Biome Selector", "Merchant Teleporter")
 
 
 def route(cfg, name: str, vip: bool = False) -> list:
-    """A timed walk [(seconds, 'down'|'up', key)]: your imported one, else the shipped one for VIP or not."""
+    """A timed walk [(seconds, 'down'|'up', key)]: your imported one, else the shipped one for VIP / low-FPS."""
     mine = cfg.get("fishing.routes").get(name)
     if isinstance(mine, dict) and mine.get("events"):
         return mine["events"]
+    if cfg.get("fishing.low_fps"):
+        key = f"{name}_vip_low_fps" if vip else f"{name}_low_fps"
+        if key in ROUTES:
+            return ROUTES[key]
     return ROUTES.get(f"{name}_vip" if vip else name) or ROUTES[name]
 
 
@@ -381,7 +385,10 @@ class Game:
         if self.ctx.world.place != "spawn":
             self.respawn()
         self.square_camera()
-        self.ctx.pause(0.4)                             # straight after Collection the first key can be lost
+        low_fps = bool(self.ctx.cfg.get("fishing.low_fps"))
+        if low_fps:
+            self.settle(3.5)
+        self.ctx.pause(0.85 if low_fps else 0.4)        # straight after Collection the first key can be lost
         self.ctx.step(f"Walking: {name.replace('_', ' ')}")
         self.walk(route(self.ctx.cfg, name, vip), tight=bridge(self.ctx.cfg, name, vip))
         self.ctx.pause(0.4)

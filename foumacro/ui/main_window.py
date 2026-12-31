@@ -26,6 +26,7 @@ from .pages.reports import Hour
 from .pages.screen import Screen
 from .pages.server import Server
 from .pages.stats import Stats
+from .pair_dialog import PairDialog
 from .search import Search
 from .status import headline
 from .widgets import Switch, button, dot_icon, label
@@ -153,6 +154,12 @@ class MainWindow(QMainWindow):
             self.nav[key] = b
             box.addWidget(b)
         box.addStretch(1)
+        pair_btn = button("  Pair phone", self._open_pair, "rail",
+                          "Connect FouMacro mini on your phone by scanning a QR code to view your biome, time, weather history, and settings")
+        pair_btn.setIcon(theme.icon("phone"))
+        pair_btn.setIconSize(QSize(18, 18))
+        pair_btn.setAccessibleName("Pair phone")
+        box.addWidget(pair_btn)
         eco = QHBoxLayout()
         eco.setContentsMargins(10, 0, 2, 0)
         self.eco = Switch(performance.eco(self.app.cfg), "Eco mode")
@@ -167,6 +174,9 @@ class MainWindow(QMainWindow):
         self.usage.setAccessibleName("What FouMacro uses of your PC")
         box.addWidget(self.usage, 0, Qt.AlignmentFlag.AlignLeft)
         return side
+
+    def _open_pair(self) -> None:
+        PairDialog(self.app, self).exec()
 
     def _eco(self, on: bool) -> None:
         self.app.cfg.set("performance.mode", "light" if on else "balanced")

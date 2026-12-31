@@ -547,10 +547,25 @@ class Engine:
                 log.info("Biome: %s", event["name"].title())
                 self.bus.emit("biome", name=event["name"], wall=wall,
                               running=self.machine.active and not event.get("old"))
+        elif kind == "time":
+            self.world.set_time(
+                event["name"],
+                event.get("at", now),
+                clock=event.get("clock", ""),
+                solar_deg=event.get("solar_deg"),
+                is_pm=event.get("is_pm"),
+            )
+        elif kind == "rolls":
+            self.world.set_rolls_total(int(event["total"]), event.get("at", now))
         elif kind == "aura":
-            if event["name"] != self.world.aura:
-                self.world.aura = event["name"]
-                self.bus.emit("aura", name=event["name"], biome=self.world.biome,
+            name = (event["name"] or "").strip()
+            if name.lower() in ("_none_", "none"):
+                return
+            if name.lower() == "nothing":
+                name = ""
+            if name != self.world.aura:
+                self.world.aura = name
+                self.bus.emit("aura", name=name, biome=self.world.biome,
                               running=self.machine.active and not event.get("old"))
         elif kind == "menu":
             self.world.in_menu = event["on"]
@@ -618,6 +633,7 @@ class Engine:
         self._skipped = {}
         self.started_at = now
         self.world.moved()
+        self.world.reset_session_rolls()
         for r in self.routines:
             r.reset(self, now)
 

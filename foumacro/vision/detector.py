@@ -44,6 +44,131 @@ def merchant_in(text: str) -> str | None:
     return m.group(1).title() if m else None
 
 
+_CLOCK_RE = re.compile(r"\b([0-2]?\d)\s*[:.;]\s*([0-5]\d)(?:\s*(am|pm))?\b", re.I)
+_PHASE_RE = re.compile(r"\b(daytime|nighttime|sunrise|sunset|dawn|dusk|day|night)\b", re.I)
+_PLAY_BTN_RE = re.compile(r"^(?:play|start)(?:\s+game)?$", re.I)
+_ECO_START_ROI = (0.0, 0.82, 0.35, 0.18)
+_ROLLS_INLINE_RE = re.compile(r"\brolls\s*[:=]?\s*([\d][\d,]*(?:\.\d+)?)\s*([kmb])?\b", re.I)
+_ROLLS_NUM_RE = re.compile(r"^\s*([\d][\d,]*(?:\.\d+)?)\s*([kmb])?\s*$", re.I)
+
+
+def _parse_count_token(num_s: str, suffix: str | None) -> int | None:
+    try:
+        clean = num_s.replace(",", "")
+        val = float(clean)
+        mult = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}.get((suffix or "").lower(), 1)
+        out = int(round(val * mult))
+        return out if out >= 0 else None
+    except ValueError:
+        return None
+
+
+def parse_leaderboard_rolls(lines) -> int | None:
+    """Parse cumulative Sol's RNG Rolls count from Roblox PlayerList OCR lines."""
+    items: list[tuple[str, float, float]] = []
+    for ln in lines or ():
+        if isinstance(ln, str):
+            items.append((ln.strip(), 0.0, 0.0))
+        else:
+            items.append(((getattr(ln, "text", "") or "").strip(), float(getattr(ln, "x", 0.0)), float(getattr(ln, "y", 0.0))))
+
+    for text, _, _ in items:
+        if not text:
+            continue
+        m = _ROLLS_INLINE_RE.search(text)
+        if m:
+            val = _parse_count_token(m.group(1), m.group(2))
+            if val is not None:
+                return val
+
+    header = next(((tx, hx, hy) for tx, hx, hy in items if re.search(r"\brolls\b", tx, re.I)), None)
+    if header is None:
+        return None
+    _, hx, hy = header
+    has_coords = any(x != 0.0 or y != 0.0 for _, x, y in items)
+    if has_coords:
+        candidates = []
+        for text, x, y in items:
+            if y <= hy:
+                continue
+            m = _ROLLS_NUM_RE.match(text)
+            if not m:
+                continue
+            val = _parse_count_token(m.group(1), m.group(2))
+            if val is None:
+                continue
+            candidates.append((abs(x - hx), y - hy, val))
+        if not candidates:
+            return None
+        # Prefer the column closest to the "Rolls" header, then the top row beneath it.
+        candidates.sort(key=lambda t: (round(t[0] / 60.0), t[1]))
+        return candidates[0][2]
+
+    seen_header = False
+    for text, _, _ in items:
+        if not seen_header:
+            if re.search(r"\brolls\b", text, re.I):
+                seen_header = True
+            continue
+        m = _ROLLS_NUM_RE.match(text)
+        if m:
+            val = _parse_count_token(m.group(1), m.group(2))
+            if val is not None:
+                return val
+    return None
+
+
+def parse_game_time(text: str) -> dict | None:
+    """Parse Sol's RNG HUD time text into clock ('HH:MM'), phase, and solar elevation."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    # Tolerate O/o as 0 inside digit-ish sequences like "O7:O4"
+    norm = re.sub(r"(?<![A-Za-z])[Oo](?=\d|[:.;])|(?<=\d[:.;])[Oo](?=\d)|(?<=[:.;]\d)[Oo](?![A-Za-z])", "0", raw)
+    m = _CLOCK_RE.search(norm)
+    if m:
+        hh, mm = int(m.group(1)), int(m.group(2))
+        ampm = (m.group(3) or "").lower()
+        if ampm == "pm" and hh < 12:
+            hh += 12
+        elif ampm == "am" and hh == 12:
+            hh = 0
+        if 0 <= hh <= 23 and 0 <= mm <= 59:
+            clock_str = f"{hh:02d}:{mm:02d}"
+            mins = hh * 60 + mm
+            if 330 <= mins < 420:       # 05:30 - 06:59
+                phase = "Sunrise"
+            elif 420 <= mins < 1050:    # 07:00 - 17:29
+                phase = "Daytime"
+            elif 1050 <= mins < 1140:   # 17:30 - 18:59
+                phase = "Sunset"
+            else:
+                phase = "Nighttime"
+            # Continuous unwrapped solar angle: 06:00 -> 0°, 12:00 -> +90°, 18:00 -> 180°, 00:00 -> -90°
+            hours = mins / 60.0
+            is_pm = hours >= 12.0
+            solar_deg = (hours - 6.0) * 15.0 if not is_pm else (18.0 - hours) * 15.0
+            return {
+                "clock": clock_str,
+                "phase": phase,
+                "solar_deg": round(max(-90.0, min(90.0, solar_deg)), 2),
+                "is_pm": is_pm,
+            }
+    pm = _PHASE_RE.search(raw)
+    if pm:
+        word = pm.group(1).lower()
+        if word in ("day", "daytime"):
+            phase = "Daytime"
+        elif word in ("night", "nighttime"):
+            phase = "Nighttime"
+        elif word in ("dawn", "sunrise"):
+            phase = "Sunrise"
+        else:
+            phase = "Sunset"
+        return {"clock": "", "phase": phase, "solar_deg": None, "is_pm": None}
+    return None
+
+
 def alike(a: np.ndarray, b: np.ndarray) -> bool:
     """Two pictures of letters (True where there is ink) that say the same."""
     return float((a != b).sum()) < 0.05 * float((a | b).sum())
@@ -77,6 +202,10 @@ class Detector:
         self._blind = False
         self._times = collections.deque(maxlen=20)
         self._chat_at = self._chat_read_at = 0.0
+        self._time_at = 0.0
+        self._rolls_at = 0.0
+        self._start_ocr_at = -1e9
+        self._start_ocr_pos: tuple[float, float] | None = None
         self._chat_seen: np.ndarray | None = None
         self._chat_new_from = 0             # only the rows from here down hold new lines. 0: all of them
         self._chat_last: dict[str, float] = {}
@@ -157,6 +286,14 @@ class Detector:
                 snap.events.append({"kind": "biome", "name": name})
         if running and snap.screen == "in_game" and self.cfg.get("merchant.enabled") and self.cfg.get("merchant.from_chat"):
             snap.events += self._chat(frame)
+        if snap.screen == "in_game" and self.ocr.available and snap.at - self._time_at >= 4.0:
+            ev = self._read_game_time(frame, snap.at)
+            if ev is not None:
+                snap.events.append(ev)
+        if snap.screen == "in_game" and self.ocr.available and snap.at - self._rolls_at >= 6.0:
+            ev = self._read_rolls(frame, snap.at)
+            if ev is not None:
+                snap.events.append(ev)
 
     def find_start(self, frame: np.ndarray) -> tuple[float, float] | None:
         """The Start / Play button: your sample if there is one, else its green lettering."""
@@ -170,9 +307,39 @@ class Detector:
                 crop(frame, type(roi)(roi.x, above, roi.w, roi.h)))):       # grass is green above as well
             return roi.centre
         if self.tail.aura and not self.tail.in_menu:        # playing already: something blue down there is something else
+            self._start_ocr_pos = None
             return None
         h, w = frame.shape[:2]
-        return looks.play_word(crop(frame, type(roi)(*looks.PLAY_WORD)), w, h)
+        pos = looks.play_word(crop(frame, type(roi)(*looks.PLAY_WORD)), w, h)
+        if pos is not None:
+            return pos
+        if performance.eco(self.cfg) and self.ocr.available:
+            return self._find_start_ocr(frame, roi)
+        return None
+
+    def _find_start_ocr(self, frame: np.ndarray, roi) -> tuple[float, float] | None:
+        now = self.clock.now()
+        if now - self._start_ocr_at < 2.0:
+            return self._start_ocr_pos
+        self._start_ocr_at = now
+        try:
+            scan_roi = type(roi)(*_ECO_START_ROI)
+            img = crop(frame, scan_roi)
+            if img.size == 0:
+                self._start_ocr_pos = None
+                return None
+            ih, iw = img.shape[:2]
+            for ln in self.ocr.read(img, scale=1.5, quick=True):
+                if _PLAY_BTN_RE.match((ln.text or "").strip()):
+                    self._start_ocr_pos = (
+                        float(scan_roi.x + (ln.x / iw) * scan_roi.w),
+                        float(scan_roi.y + (ln.y / ih) * scan_roi.h),
+                    )
+                    return self._start_ocr_pos
+        except Exception as e:
+            log.debug("Eco Play button OCR failed: %s", e)
+        self._start_ocr_pos = None
+        return None
 
     def hud_up(self, frame: np.ndarray) -> bool:
         return self.matcher.has("hud") and self.matcher.seen("hud", frame) is not None
@@ -190,6 +357,39 @@ class Detector:
             if m and m.score >= score:
                 best, score = name, m.score
         return best
+
+    def _read_game_time(self, frame, now: float) -> dict | None:
+        self._time_at = now
+        try:
+            img = crop(frame, self.points.get("hud.time"))
+            lines = self.ocr.read(img, scale=1.5, quick=True)
+            parsed = parse_game_time(" ".join(ln.text for ln in lines))
+            if parsed is None:
+                return None
+            return {
+                "kind": "time",
+                "at": now,
+                "name": parsed["phase"],
+                "clock": parsed["clock"],
+                "solar_deg": parsed["solar_deg"],
+                "is_pm": parsed["is_pm"],
+            }
+        except Exception as e:
+            log.debug("Reading game time failed: %s", e)
+            return None
+
+    def _read_rolls(self, frame, now: float) -> dict | None:
+        self._rolls_at = now
+        try:
+            img = crop(frame, self.points.get("hud.rolls"))
+            lines = self.ocr.read(img, scale=1.5, quick=True)
+            total = parse_leaderboard_rolls(lines)
+            if total is None:
+                return None
+            return {"kind": "rolls", "at": now, "total": total}
+        except Exception as e:
+            log.debug("Reading leaderboard rolls failed: %s", e)
+            return None
 
     def _chat(self, frame: np.ndarray) -> list[dict]:
         now = self.clock.now()

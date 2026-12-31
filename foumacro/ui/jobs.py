@@ -66,6 +66,9 @@ def _fishing(p):
     main = Section("Your character")
     main.row("I own the VIP pass", "VIP makes you walk faster, so the route is timed differently", b.switch("fishing.vip"),
              tip="If you keep ending up in the wrong spot, check this first. VIP+ on its own doesn't count.")
+    main.row("Low-FPS / potato PC route",
+             "For PCs running at 10-20 FPS: wider walk margins, extra ledge hop, and searches around Flarg & the water",
+             b.switch("fishing.low_fps"))
     sell = Section("When to sell", "With both of the first two off, your fish are never sold.")
     sell.row("Sell when the bag is full", "Recommended", b.switch("fishing.full_bag_check"),
              tip="The game tells you when your bag is full. FouMacro sees that message and heads over to Flarg.")
